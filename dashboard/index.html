@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Industrial Weld &amp; Surface QA Station — Live Factory HMI</title>
+<style>
+  :root { --bg:#0b1120; --panel:#111827; --card:#1e293b; --border:#334155; --text:#f8fafc; --muted:#94a3b8; --blue:#38bdf8; --green:#10b981; --amber:#f59e0b; --red:#f43f5e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif; background:var(--bg); color:var(--text); padding:20px 26px; }
+  header { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:12px; }
+  h1 { margin:0; font-size:21px; display:flex; align-items:center; gap:10px; }
+  .pill { font-size:11px; padding:4px 10px; border-radius:999px; font-weight:700; text-transform:uppercase; background:rgba(16,185,129,0.16); color:var(--green); border:1px solid rgba(16,185,129,0.4); }
+  .controls { display:flex; gap:10px; align-items:center; }
+  button, a.btn { background:var(--card); color:var(--text); border:1px solid var(--border); padding:8px 14px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none; }
+  button.estop { background:rgba(244,63,94,0.18); border-color:var(--red); color:#fda4af; }
+  button.estop.active { background:var(--red); color:#fff; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
+  .kpi { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:14px; }
+  .kpi .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; }
+  .kpi .v { font-size:24px; font-weight:800; margin-top:4px; color:var(--blue); }
+  .layout { display:grid; grid-template-columns:1.35fr 1fr; gap:16px; }
+  .box { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:16px; }
+  .box h3 { margin:0 0 12px; font-size:14px; color:#cbd5e1; text-transform:uppercase; letter-spacing:0.05em; }
+  #feed { width:100%; border-radius:10px; background:#020617; min-height:360px; object-fit:contain; display:block; }
+  .pareto-row { display:grid; grid-template-columns:130px 1fr 42px; align-items:center; gap:10px; margin-bottom:8px; font-size:12.5px; }
+  .bar-bg { background:var(--card); height:12px; border-radius:6px; overflow:hidden; }
+  .bar-fill { height:100%; background:var(--red); border-radius:6px; transition:width 0.25s; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-size:11px; text-transform:uppercase; }
+  .v-PASS { color:var(--green); font-weight:700; }
+  .v-REJECT { color:var(--red); font-weight:700; }
+  .v-QUARANTINE { color:var(--amber); font-weight:700; }
+  @media (max-width: 920px) { .layout { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Industrial Weld &amp; Surface QA Station <span class="pill" id="runtimePill">ONNX LIVE</span></h1>
+  <div class="controls">
+    <button id="claheBtn" onclick="toggleClahe()">LAB CLAHE: ON</button>
+    <button id="estopBtn" class="estop" onclick="toggleEstop()">E-STOP CONVEYOR</button>
+    <a class="btn" href="/api/export.csv" download="weld_qa_audit.csv">Export CSV</a>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="k">Inference Speed</div><div class="v" id="kFps">-- FPS</div></div>
+  <div class="kpi"><div class="k">P50 / P99 Latency</div><div class="v" id="kLat">-- ms</div></div>
+  <div class="kpi"><div class="k">Line Yield %</div><div class="v" style="color:var(--green)" id="kYield">--%</div></div>
+  <div class="kpi"><div class="k">Total Inspected</div><div class="v" id="kTotal">0</div></div>
+  <div class="kpi"><div class="k">PLC Rejects</div><div class="v" style="color:var(--red)" id="kRej">0</div></div>
+  <div class="kpi"><div class="k">CWI Quarantine</div><div class="v" style="color:var(--amber)" id="kQuar">0</div></div>
+</div>
+
+<div class="layout">
+  <div class="box">
+    <h3>Live Conveyor Camera Feed (416px ONNX Edge + PLC Overlay)</h3>
+    <img id="feed" alt="Live Weld Inspection Stream" />
+  </div>
+  <div style="display:flex; flex-direction:column; gap:16px;">
+    <div class="box">
+      <h3>Six Sigma Defect Pareto</h3>
+      <div id="pareto"><span style="color:var(--muted);font-size:13px;">Waiting for stream...</span></div>
+    </div>
+    <div class="box">
+      <h3>Live PLC Reject &amp; Audit Log</h3>
+      <table>
+        <thead><tr><th>Part ID</th><th>Verdict</th><th>Defect</th><th>Lat</th><th>PLC Action</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  let estop = false, useClahe = true;
+  const logRows = [];
+
+  async function toggleEstop() {
+    estop = !estop;
+    const btn = document.getElementById("estopBtn");
+    btn.classList.toggle("active", estop);
+    btn.textContent = estop ? "RELEASE E-STOP" : "E-STOP CONVEYOR";
+    await fetch("/api/control", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({estop}) });
+  }
+  async function toggleClahe() {
+    useClahe = !useClahe;
+    document.getElementById("claheBtn").textContent = "LAB CLAHE: " + (useClahe ? "ON" : "OFF");
+    await fetch("/api/control", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({use_clahe: useClahe}) });
+  }
+
+  const ws = new WebSocket(`ws://${location.host}/ws/stream`);
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    const s = msg.summary || {};
+    document.getElementById("runtimePill").textContent = (s.runtime || "ONNX") + (msg.estop ? " • E-STOP" : " • LIVE");
+    document.getElementById("kFps").textContent = (s.fps || 0) + " FPS";
+    document.getElementById("kLat").textContent = `${s.p50_ms || 0} / ${s.p99_ms || 0} ms`;
+    document.getElementById("kYield").textContent = (s.yield_pct || 0) + "%";
+    document.getElementById("kTotal").textContent = s.total || 0;
+    document.getElementById("kRej").textContent = s.reject || 0;
+    document.getElementById("kQuar").textContent = s.quarantine || 0;
+
+    if (msg.frame_b64) document.getElementById("feed").src = "data:image/jpeg;base64," + msg.frame_b64;
+
+    const pareto = s.defect_pareto || {};
+    const entries = Object.entries(pareto).sort((a,b) => b[1] - a[1]);
+    const maxV = Math.max(1, ...entries.map(e => e[1]));
+    document.getElementById("pareto").innerHTML = entries.length
+      ? entries.map(([k,v]) => `<div class="pareto-row"><span>${k}</span><div class="bar-bg"><div class="bar-fill" style="width:${(v/maxV)*100}%"></div></div><strong>${v}</strong></div>`).join("")
+      : '<span style="color:var(--muted);font-size:13px;">Zero defects logged yet</span>';
+
+    if (msg.part) {
+      logRows.unshift(msg.part);
+      if (logRows.length > 9) logRows.pop();
+      document.getElementById("logBody").innerHTML = logRows.map(p =>
+        `<tr><td>${p.part_id}</td><td class="v-${p.verdict}">${p.verdict}</td><td>${p.primary_defect}</td><td>${p.latency_ms}ms</td><td>${p.plc_action}</td></tr>`
+      ).join("");
+    }
+  };
+</script>
+</body>
+</html>

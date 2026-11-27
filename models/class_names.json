@@ -1,0 +1,8 @@
+{
+  "0": "Surface_Crack",
+  "1": "Surface_Damage",
+  "2": "Surface_corrosion",
+  "3": "Welding_bad",
+  "4": "Welding_defect",
+  "5": "Welding_good"
+}

@@ -1,0 +1,19 @@
+[project]
+name = "weld-qa-station"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "onnx>=1.23.2",
+    "onnxruntime>=1.32.0",
+    "opencv-python-headless>=5.1.0.95",
+    "pillow>=13.0.0",
+    "pytest>=9.2.0",
+    "python-dotenv>=1.2.4",
+    "roboflow>=1.7.4",
+    "ultralytics>=8.4.219",
+    "uvicorn[standard]>=0.54.0",
+]

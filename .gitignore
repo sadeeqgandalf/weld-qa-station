@@ -1,0 +1,11 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+runs/
+*.pt
+*.db
+.DS_Store
+!models/weld_yolo11n.onnx
